@@ -227,7 +227,10 @@
       if (!text.trim()) return '';
 
       // 辨識試算表中已標示的段落，原文字元與換行留在原位置。
-      const headings = /(^|[\r\n。；;])([^\p{L}\p{N}\r\n]{0,16}(?:[0-9一二三四][.、．)）][ \t]*)?[^\p{L}\p{N}\r\n]{0,8}(?:導師(?:的)?(?:勉勵|鼓勵|評語)(?:與學習目標)?|(?:個人)?(?:校排|年(?:級)?排名|年名次)目標|(?:獎卡)?(?:領獎方式|領取方式)|飲料(?:獎勵)?兌換(?:方式)?)[」】）\]＊* \t]*(?:[：:]|(?=[\r\n]|$)))/gu;
+      const headingLabel = /導師(?:的)?(?:勉勵|鼓勵|評語)(?:與學習目標)?|(?:個人)?(?:校排|年(?:級)?排名|年名次)目標|(?:獎卡)?(?:領獎|領取)方式|飲料(?:獎勵)?兌換(?:方式)?/.source;
+      const bracketedHeading = String.raw`【(?:[^【】\r\n｜|]*[｜|][ \t]*)?(?:${headingLabel})[ \t]*】`;
+      const plainHeading = String.raw`(^|[\r\n。；;])([^\p{L}\p{N}\r\n【]{0,16}(?:[0-9一二三四][.、．)）][ \t]*)?[^\p{L}\p{N}\r\n【]{0,8}(?:${headingLabel})[」）\]＊* \t]*(?:[：:]|(?=[\r\n]|$)))`;
+      const headings = new RegExp(`(${bracketedHeading})|${plainHeading}`, 'gu');
       const matches = Array.from(text.matchAll(headings));
       const sections = [];
       let previousEnd = 0;
@@ -235,7 +238,7 @@
       let leadingSpace = '';
 
       for (const match of matches) {
-        const start = match.index + match[1].length;
+        const start = match.index + (match[2]?.length ?? 0);
         const before = text.slice(previousEnd, start);
         if (heading || before.trim()) {
           sections.push({ heading, body: before, leadingSpace });
@@ -243,7 +246,7 @@
         } else {
           leadingSpace = before;
         }
-        heading = match[2];
+        heading = match[1] ?? match[3];
         previousEnd = start + heading.length;
       }
       sections.push({ heading, body: text.slice(previousEnd), leadingSpace });
@@ -252,9 +255,11 @@
         const title = heading
           ? `<span class="teacher-comment-heading" role="heading" aria-level="4">${esc(heading)}</span>`
           : '<h4 class="teacher-comment-heading">導師勉勵</h4>';
-        const formatted = body.split(/(\r\n|\r|\n)/).map(line => {
-          const escaped = esc(line);
-          return /獎卡/.test(line) ? `<strong class="teacher-comment-reward">${escaped}</strong>` : escaped;
+        const formatted = body.split(/(\r\n|\r|\n|[•●])/).map(part => {
+          const escaped = esc(part);
+          return /[0-9０-９一二兩三四五六七八九十]+\s*張\s*獎卡/.test(part)
+            ? `<strong class="teacher-comment-reward">${escaped}</strong>`
+            : escaped;
         }).join('');
         return `<div class="teacher-comment-section">${esc(leadingSpace)}${title}${formatted}</div>`;
       }).join('');
@@ -369,7 +374,8 @@
       const exId = document.getElementById('examSelector').value;
       const ex = REPORT_DATA.exams.find(e => e.id === exId);
       const container = document.getElementById('singleExamContent');
-      const useUpdatedComment = REPORT_DATA.classTitle === '8年808班';
+      const classTitle = String(REPORT_DATA.classTitle ?? '').normalize('NFKC').replace(/\s/g, '');
+      const useUpdatedComment = /^(?:8年(?:808|0?8)班|808班?)$/.test(classTitle);
       document.getElementById('examPoolNote').innerText = ex ? `本班一般生採計排名人數：${ex.regularCount} 人` : '';
 
       if (!ex || !ex.hasData || !ex.myData) {
